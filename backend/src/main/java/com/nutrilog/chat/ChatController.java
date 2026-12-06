@@ -8,7 +8,13 @@ public class ChatController {
     private final ChatService service;
     public ChatController(ChatService service) { this.service = service; }
     public record Request(String message) {}
-    public record Response(String code, String answer, String requestId) {}
+    public record Response(String code, String answer, String requestId,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                           com.nutrilog.meal.MealRecords.View preview) {
+        public Response(String code, String answer, String requestId) {
+            this(code, answer, requestId, null);
+        }
+    }
     @PostMapping
     public Response chat(@RequestBody Request request, HttpServletRequest http) {
         // 入口直接校验，确保无效消息不触发模型；服务层另有防御校验。

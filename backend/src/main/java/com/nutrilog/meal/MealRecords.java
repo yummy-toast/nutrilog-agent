@@ -81,6 +81,16 @@ public class MealRecords {
     }
 
     public View preview(String owner, PreviewRequest request) {
+        return preview(owner, request, UUID.randomUUID());
+    }
+
+    public View preview(String owner, PreviewRequest request, UUID operationId) {
+        try {
+            return get(owner, operationId);
+        } catch (ResponseStatusException error) {
+            if (error.getStatusCode() != HttpStatus.NOT_FOUND) throw error;
+        }
+
         if (request == null || request.date() == null || request.mealType() == null
             || request.date().isAfter(LocalDate.now(clock))
             || !FoodService.isValidWeight(request.weightGrams()) || request.weightGrams().stripTrailingZeros().scale() > 3)
@@ -88,7 +98,7 @@ public class MealRecords {
 
         var nutrition = foods.calculate(request.foodId(), request.weightGrams().stripTrailingZeros());
         var details = new Details(request.date(), request.mealType(), nutrition, foods.get(nutrition.foodId()).per100g(), null);
-        return insertPreview(owner, details, null, null);
+        return insertPreview(owner, operationId, details, null, null);
     }
 
     public View correction(String owner, UUID recordId, CorrectionRequest request) {
@@ -139,7 +149,10 @@ public class MealRecords {
     }
 
     private View insertPreview(String owner, Details details, UUID target, Long version) {
-        var id = UUID.randomUUID();
+        return insertPreview(owner, UUID.randomUUID(), details, target, version);
+    }
+
+    private View insertPreview(String owner, UUID id, Details details, UUID target, Long version) {
         long expires = clock.millis() + Duration.ofMinutes(10).toMillis();
         try (var connection = open(); var statement = connection.prepareStatement("""
             INSERT INTO meal_operation (operation_id, owner_name, expires_at, details, target_id, expected_version)
@@ -153,6 +166,7 @@ public class MealRecords {
             statement.setObject(6, version);
             statement.executeUpdate();
         } catch (SQLException error) {
+            if ("23505".equals(error.getSQLState())) return get(owner, id);
             throw unavailable();
         }
         return new View(id, null, "PENDING", Instant.ofEpochMilli(expires), null, details, target, version);

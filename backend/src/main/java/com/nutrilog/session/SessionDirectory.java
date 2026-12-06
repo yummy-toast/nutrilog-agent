@@ -1,5 +1,7 @@
 package com.nutrilog.session;
 
+import com.nutrilog.chat.MealDraft;
+
 import java.time.Instant;
 import java.sql.SQLException;
 import jakarta.annotation.PreDestroy;
@@ -30,8 +32,13 @@ public class SessionDirectory implements AutoCloseable {
     }
 
     public record State(List<Long> candidateFoodIds, Long selectedFoodId, BigDecimal weightGrams,
-                        String weightBasis) {
+                        String weightBasis, MealDraft mealDraft) {
         public State { candidateFoodIds = List.copyOf(candidateFoodIds); }
+
+        public State(List<Long> candidateFoodIds, Long selectedFoodId, BigDecimal weightGrams,
+                     String weightBasis) {
+            this(candidateFoodIds, selectedFoodId, weightGrams, weightBasis, null);
+        }
     }
 
     public record Turn(String message, String answer) {}
@@ -41,7 +48,11 @@ public class SessionDirectory implements AutoCloseable {
             Objects.requireNonNull(state);
         }
     }
-    public record CompletedTurn(String answer, State state) {
+    public record CompletedTurn(String answer, State state, boolean openMealPreview) {
+        public CompletedTurn(String answer, State state) {
+            this(answer, state, false);
+        }
+
         public CompletedTurn {
             if (answer == null || answer.isBlank()) throw new IllegalArgumentException("回答不能为空");
             Objects.requireNonNull(state);

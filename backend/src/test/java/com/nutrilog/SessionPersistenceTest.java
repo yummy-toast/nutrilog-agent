@@ -1,8 +1,11 @@
 package com.nutrilog;
 
+import com.nutrilog.chat.MealDraft;
+import com.nutrilog.meal.MealRecords.MealType;
 import com.nutrilog.session.SessionDirectory;
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
@@ -35,6 +38,22 @@ class SessionPersistenceTest {
         }
         try (var restartedAgain = new SessionDirectory(url)) {
             assertTrue(restartedAgain.list("alice").isEmpty());
+        }
+    }
+
+    @Test void restoresDraftWaitingForWeightAfterReopen() throws Exception {
+        String url = "jdbc:h2:file:" + data.resolve("draft");
+        var draft = new MealDraft("熟米饭", LocalDate.of(2026, 12, 4), MealType.LUNCH, null);
+        UUID id;
+        try (var directory = new SessionDirectory(url)) {
+            id = directory.create("alice", "午餐").sessionId();
+            var state = new SessionDirectory.State(List.of(), null, null, null, draft);
+            directory.executeTurn("alice", id, "帮我记今天午饭，熟米饭",
+                old -> new SessionDirectory.CompletedTurn("这份熟米饭是多少克？", state));
+        }
+
+        try (var restarted = new SessionDirectory(url)) {
+            assertEquals(draft, restarted.snapshot("alice", id).state().mealDraft());
         }
     }
 

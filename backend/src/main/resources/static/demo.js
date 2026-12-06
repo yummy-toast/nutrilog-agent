@@ -365,25 +365,33 @@ onSubmit("search", async ({ keyword }) => {
   selectOptions(foods, "请选择搜索结果", matches.map((food) => [food.id, displayFood(food)]));
   notice.textContent = matches.length ? `找到 ${matches.length} 个候选` : "没有匹配食品，请更换关键词";
 });
+function showMealPreview(result) {
+  const { date, mealType, nutrition } = result.details;
+  const lines = [
+    date + " · " + meals[mealType],
+    nutrition.name + " · " + nutrition.weightGrams + " 克",
+    ...nutritionLines(nutrition)
+  ];
+  if (result.status === "CONFIRMED") lines.push("已确认");
+  if (result.status === "EXPIRED") lines.push("预览已过期，请重新发起记餐");
+  preview = result.status === "PENDING" ? result : undefined;
+  byId("preview").textContent = lines.join("\n");
+  byId("confirm").hidden = !preview;
+}
+
 onSubmit("chat", async ({ message, food, weight }) => {
-  await post(currentSession() + "/messages", {
+  const result = await post(currentSession() + "/messages", {
     message,
     selectedFoodId: food ? Number(food) : undefined,
     weightGrams: weight ? Number(weight) : undefined
   });
+  if (result.preview) showMealPreview(result.preview);
   await loadHistory();
 });
 onSubmit("meal", async ({ date, mealType }) => {
   currentSession();
   const result = await post("/meals/previews/from-session", { sessionId: sessions.value, date, mealType });
-  preview = result;
-  const { nutrition } = result.details;
-  byId("preview").textContent = [
-    date + " · " + meals[mealType],
-    nutrition.name + " · " + nutrition.weightGrams + " 克",
-    ...nutritionLines(nutrition)
-  ].join("\n");
-  byId("confirm").hidden = false;
+  showMealPreview(result);
 });
 byId("confirm").addEventListener("click", () => run(async () => {
   if (!preview) return;

@@ -26,6 +26,20 @@ class MealRecordsTest {
             LocalDate.of(2026, 11, 6), MealRecords.MealType.LUNCH);
     }
 
+    @Test void draftPreviewRetryPreservesIdAndExpirationAfterReopen() {
+        var operationId = java.util.UUID.randomUUID();
+        var first = records(now).preview("alice", request(), operationId);
+
+        var retry = records(now.plusSeconds(180)).preview("alice", request(), operationId);
+        assertEquals(operationId, retry.operationId());
+        assertEquals(now.plusSeconds(600), retry.expiresAt());
+        assertEquals(first, retry);
+
+        var expired = records(now.plusSeconds(601)).preview("alice", request(), operationId);
+        assertEquals("EXPIRED", expired.status());
+        assertEquals(first.expiresAt(), expired.expiresAt());
+    }
+
     @Test void confirmsOnceAcrossConcurrentRetriesAndDatabaseReopen() throws Exception {
         var records = records(now);
         var preview = records.preview("alice", request());

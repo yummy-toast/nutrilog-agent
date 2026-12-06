@@ -186,6 +186,59 @@ class SessionSecurityTest {
         }
     }
 
+    @Test void continuesNaturalLanguageDraftAcrossHttpRequests() throws Exception {
+        try (var context = new AnnotationConfigWebApplicationContext()) {
+            context.setServletContext(new MockServletContext());
+            context.getEnvironment().setActiveProfiles("demo-auth", "local-db");
+            context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("test",
+                java.util.Map.of("nutrilog.session.jdbc-url", "jdbc:h2:file:" + data.resolve("draft-preview"))));
+            context.register(Config.class);
+            context.refresh();
+            var api = MockMvcBuilders.webAppContextSetup(context)
+                .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
+            var alice = login(api, "alice", "alice-demo-only");
+            var directory = context.getBean(SessionDirectory.class);
+            var sessionId = directory.create("alice", "午餐").sessionId();
+            String id = sessionId.toString();
+
+            assertEquals(200, send(api, alice, id, "帮我记今天午饭，熟米饭").getStatus());
+            var originalDraft = directory.snapshot("alice", sessionId).state().mealDraft();
+            assertEquals("熟米饭", originalDraft.foodKeyword());
+            assertNull(originalDraft.weightGrams());
+
+            assertEquals(200, send(api, alice, id, "不知道").getStatus());
+            assertEquals(originalDraft, directory.snapshot("alice", sessionId).state().mealDraft());
+            assertEquals(200, send(api, alice, id, "200 克").getStatus());
+            var updatedDraft = directory.snapshot("alice", sessionId).state().mealDraft();
+            assertEquals(new java.math.BigDecimal("200"), updatedDraft.weightGrams());
+            assertEquals(originalDraft.foodKeyword(), updatedDraft.foodKeyword());
+            assertEquals(originalDraft.date(), updatedDraft.date());
+            assertEquals(originalDraft.mealType(), updatedDraft.mealType());
+
+            assertEquals(200, send(api, alice, id, "帮我记今天午饭，米饭 200 克").getStatus());
+            var ambiguous = directory.snapshot("alice", sessionId).state().mealDraft();
+            assertEquals(java.util.List.of(169756L, 168935L), ambiguous.candidateFoodIds());
+            var invalid = send(api, alice, id, "3");
+            assertEquals(200, invalid.getStatus());
+            assertTrue(JsonMapper.builder().build().readTree(invalid.getContentAsByteArray())
+                .get("answer").asString().contains("选项无效"));
+            assertEquals(ambiguous, directory.snapshot("alice", sessionId).state().mealDraft());
+            var response = send(api, alice, id, "2");
+            assertEquals(200, response.getStatus());
+            var json = JsonMapper.builder().build();
+            var preview = json.readTree(response.getContentAsByteArray()).get("preview");
+            assertEquals("PENDING", preview.get("status").asString());
+            assertTrue(preview.get("recordId").isNull());
+            var selected = directory.snapshot("alice", sessionId).state().mealDraft();
+            assertEquals(168935L, selected.selectedFoodId());
+            assertEquals(ambiguous.weightGrams(), selected.weightGrams());
+            assertEquals(selected.operationId().toString(), preview.get("operationId").asString());
+            var retry = send(api, alice, id, "查看预览");
+            assertEquals(200, retry.getStatus());
+            assertEquals(preview, json.readTree(retry.getContentAsByteArray()).get("preview"));
+        }
+    }
+
     @Test void createsMealPreviewOnlyFromOwnedConfirmedSessionState() throws Exception {
         try (var context = new AnnotationConfigWebApplicationContext()) {
             context.setServletContext(new MockServletContext());
