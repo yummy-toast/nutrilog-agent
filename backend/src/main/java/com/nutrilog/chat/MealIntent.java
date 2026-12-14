@@ -46,6 +46,10 @@ final class MealIntent {
         if (grams == null && needsWeightExtraction(message)) {
             grams = extractor.apply(message);
         }
+        return validatedWeight(grams);
+    }
+
+    static BigDecimal validatedWeight(BigDecimal grams) {
         return FoodService.isValidWeight(grams) && grams.stripTrailingZeros().scale() <= 3
             ? grams : null;
     }
@@ -87,7 +91,7 @@ final class MealIntent {
     static String foodKeyword(String message) {
         String withoutWeight = WEIGHT.matcher(message.replaceFirst("^帮我记", "").stripLeading()).replaceFirst("");
         String keyword = CHINESE_WEIGHT.matcher(withoutWeight).replaceFirst("")
-            .replaceFirst("^(?:今天|昨天|" + EXPLICIT_DATE + ")?\\s*(?:午饭|午餐|晚饭|晚餐|早饭|早餐|加餐)?[，,\\s]*", "")
+            .replaceFirst("^(?:今天|昨天|" + EXPLICIT_DATE + ")?(?:的(?=早饭|早餐|午饭|午餐|晚饭|晚餐|加餐))?\\s*(?:午饭|午餐|晚饭|晚餐|早饭|早餐|加餐)?[，,\\s]*", "")
             .strip();
         return keyword.isEmpty() ? null : keyword;
     }

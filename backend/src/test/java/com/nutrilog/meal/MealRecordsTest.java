@@ -63,6 +63,18 @@ class MealRecordsTest {
         assertEquals(preview.details(), confirmed.details());
         var restarted = records(now.plusSeconds(601));
         assertEquals(confirmed, restarted.confirm("alice", preview.operationId()));
+        assertEquals(1, restarted.daily("alice", request().date()).records().size());
+        try (var connection = java.sql.DriverManager.getConnection("jdbc:h2:file:" + data.resolve("meals"), "sa", "");
+             var statement = connection.prepareStatement("""
+                 SELECT event_type FROM meal_audit WHERE operation_id = ?
+                 """)) {
+            statement.setString(1, preview.operationId().toString());
+            try (var audit = statement.executeQuery()) {
+                assertTrue(audit.next());
+                assertEquals("MEAL_CREATED", audit.getString("event_type"));
+                assertFalse(audit.next());
+            }
+        }
     }
 
     @Test void rejectsOtherUsersAndExpiredPreviews() {

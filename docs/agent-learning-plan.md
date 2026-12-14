@@ -24,7 +24,7 @@ mvn -Dmaven.repo.local="$PWD/.tools/m2" -f backend/pom.xml -Dtest=BudgetedChatLo
 
 ```sh
 mvn -Dmaven.repo.local="$PWD/.tools/m2" -f backend/pom.xml -DskipTests package
-java -jar backend/target/nutrilog-agent-1.0.0.jar --spring.profiles.active=demo-auth,local-db
+java -jar backend/target/nutrilog-agent-1.1.0.jar --spring.profiles.active=demo-auth,local-db
 ```
 
 打开 [本地演示页](http://127.0.0.1:8080/)，用教学账号 `alice` 和口令 `alice-demo-only` 登录，搜索「米饭」查看生熟候选。第一课到这一步即可，发送真实聊天消息留到启用模型时。演示时保持终端运行，结束后按 **Control+C** 停止服务。

@@ -62,18 +62,20 @@ public class SessionChatController {
                         return draftTurn(state, selected);
                     }
                     if (draft != null && draft.selectedFoodId() != null && draft.weightGrams() == null) {
-                        return draftTurn(state, draft.supplyWeight(message));
+                        return draftTurn(state, readDraftWeight(draft, message, trace));
                     }
                     if (startsDraft) {
+                        trace.mealStep("route", "NEW_MEAL_DRAFT");
                         String keyword = MealIntent.foodKeyword(message);
                         var candidates = keyword == null || keyword.length() > 100
                             ? List.<Long>of() : foods.search(keyword).stream().map(FoodService.Food::id).toList();
                         Long selected = candidates.size() == 1 ? candidates.getFirst() : null;
                         var newDraft = new MealDraft(keyword, MealIntent.mealDate(message, LocalDate.now(MEAL_ZONE)),
                             MealIntent.mealType(message), null, candidates, selected);
-                        return draftTurn(state, newDraft.supplyWeight(message));
+                        return draftTurn(state, readDraftWeight(newDraft, message, trace));
                     }
                 }
+                trace.mealStep("route", "CHAT");
                 var result = chat.replySession(message, trace, recentHistory(snapshot.turns()), state);
                 if (request.selectedFoodId() == null && result.searchCandidates().isPresent()) {
                     var candidates = result.searchCandidates().orElseThrow();
@@ -101,6 +103,15 @@ public class SessionChatController {
             if (status == 403) throw new ChatFailure("SESSION_ACCESS_DENIED", 403);
             throw error;
         }
+    }
+
+    private MealDraft readDraftWeight(MealDraft draft, String message, RequestTrace trace) {
+        MealDraft updated = draft.supplyWeight(message, input -> {
+            trace.mealStep("weight_route", "MODEL_FALLBACK");
+            return chat.extractWeight(input, trace);
+        });
+        trace.mealStep("weight_result", updated.weightGrams() == null ? "ASK_WEIGHT" : "WEIGHT_READY");
+        return updated;
     }
 
     private SessionDirectory.CompletedTurn draftTurn(State state, MealDraft draft) {

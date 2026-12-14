@@ -22,6 +22,10 @@ public class ChatService {
     public String reply(String message, RequestTrace trace, List<Turn> history) {
         return replySession(message, trace, history, null).answer();
     }
+    java.math.BigDecimal extractWeight(String message, RequestTrace trace) {
+        return gateway.extractWeight(message, trace);
+    }
+
     public ChatGateway.SessionAnswer replySession(String message, RequestTrace trace, List<Turn> history, State state) {
         if (message == null || message.isBlank() || message.length() > 2000)
             throw new ChatFailure("INVALID_MESSAGE", 400);
@@ -37,7 +41,7 @@ public class ChatService {
             throw new ChatFailure("MODEL_ERROR", 502);
         }
     }
-    private boolean isTimeout(Throwable failure) {
+    static boolean isTimeout(Throwable failure) {
         for (int depth = 0; failure != null && depth < 20; depth++, failure = failure.getCause()) {
             if (failure instanceof SocketTimeoutException || failure instanceof HttpTimeoutException
                 || failure instanceof TimeoutException || failure.getClass().getSimpleName().equals("OpenAITimeoutException"))

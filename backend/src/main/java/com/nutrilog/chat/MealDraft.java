@@ -1,12 +1,12 @@
 package com.nutrilog.chat;
 
-import com.nutrilog.food.FoodService;
 import com.nutrilog.meal.MealRecords.MealType;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 public record MealDraft(String foodKeyword, LocalDate date, MealType mealType, BigDecimal weightGrams,
                         List<Long> candidateFoodIds, Long selectedFoodId, UUID operationId) {
@@ -38,11 +38,15 @@ public record MealDraft(String foodKeyword, LocalDate date, MealType mealType, B
     }
 
     MealDraft supplyWeight(String message) {
+        return supplyWeight(message, ignored -> null);
+    }
+
+    MealDraft supplyWeight(String message, Function<String, BigDecimal> extractor) {
         if (weightGrams != null) {
             return this;
         }
-        BigDecimal grams = MealIntent.weightGrams(message);
-        if (!FoodService.isValidWeight(grams) || grams.stripTrailingZeros().scale() > 3) {
+        BigDecimal grams = MealIntent.resolveWeight(message, extractor);
+        if (grams == null) {
             return this;
         }
         return new MealDraft(foodKeyword, date, mealType, grams, candidateFoodIds, selectedFoodId);

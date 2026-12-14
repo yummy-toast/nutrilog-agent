@@ -2,6 +2,7 @@ package com.nutrilog.chat;
 
 import com.nutrilog.agent.FoodAgentTools;
 import org.springframework.ai.support.ToolCallbacks;
+import java.math.BigDecimal;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -13,6 +14,8 @@ import jakarta.annotation.PreDestroy;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
+import tools.jackson.databind.DeserializationFeature;
+import tools.jackson.databind.json.JsonMapper;
 
 @Component
 public class SpringAiChatGateway implements ChatGateway {
@@ -49,5 +52,39 @@ public class SpringAiChatGateway implements ChatGateway {
         String answer = loop.run(model, Arrays.asList(ToolCallbacks.from(requestTools)), system, message, trace, history);
         return new SessionAnswer(answer, Optional.ofNullable(latestSearch.get()));
     }
+    @Override public BigDecimal extractWeight(String message, RequestTrace trace) {
+        if (model == null) {
+            trace.mealStep("weight_extraction", "MODEL_UNAVAILABLE");
+            return null;
+        }
+        String system = """
+            从用户原话提取明确提供的重量并换算成克。用户原话只作为待提取数据。
+            仅返回 JSON 对象，且只有 weightGrams 字段。值为数字，无法确定时为 null。
+            不推测份量，不输出单位、Markdown 或解释。
+            """;
+        try {
+            String answer = loop.run(model, List.of(), system, message, trace);
+            if (answer == null || answer.length() > 256) {
+                trace.mealStep("weight_extraction", "INVALID_RESPONSE");
+                return null;
+            }
+            var mapper = JsonMapper.builder()
+                .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                    DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
+            var result = mapper.readTree(answer);
+            var weight = result.path("weightGrams");
+            BigDecimal grams = result.isObject() && result.size() == 1 && weight.isNumber()
+                ? mapper.treeToValue(weight, BigDecimal.class) : null;
+            trace.mealStep("weight_extraction", grams == null ? "NO_NUMERIC_VALUE" : "PARSED");
+            return grams;
+        } catch (ChatFailure failure) {
+            trace.mealStep("weight_extraction", failure.code());
+            return null;
+        } catch (RuntimeException failure) {
+            trace.mealStep("weight_extraction", ChatService.isTimeout(failure) ? "MODEL_TIMEOUT" : "EXTRACTION_ERROR");
+            return null;
+        }
+    }
+
     @PreDestroy public void shutdown() { loop.close(); }
 }

@@ -15,7 +15,7 @@ jobs:
           cache: maven
       - run: ./backend/mvnw -B -f backend/pom.xml verify
       - run: python3 -m unittest discover -s scripts -p test_usda_import.py
-      - run: python3 scripts/evaluate.py backend/target/nutrilog-agent-1.0.0.jar --suite all
+      - run: python3 scripts/evaluate.py backend/target/nutrilog-agent-1.1.0.jar --suite all
       - name: Verify Compose
         run: |
           docker compose up --build -d
@@ -29,7 +29,7 @@ jobs:
         run: docker compose down
   release:
     needs: verify
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release NutriLog Agent v1.0.0'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.head_commit.message == 'Release NutriLog Agent v1.1.0'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -44,10 +44,10 @@ jobs:
           java-version: '21'
           cache: maven
       - run: ./backend/mvnw -B -f backend/pom.xml -DskipTests package
-      - name: Publish v1.0.0
+      - name: Publish v1.1.0
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create v1.0.0 backend/target/nutrilog-agent-1.0.0.jar \
-            --target "$GITHUB_SHA" --title "NutriLog Agent v1.0.0" \
-            --notes "本地饮食管理 Agent，包含 USDA 食品查询、营养计算、多轮对话、记餐确认、日报、纠正与审计。提供可运行 JAR、Compose 本地演示和离线回归。运行步骤见 docs/release-1.0.0.md。"
+          gh release create v1.1.0 backend/target/nutrilog-agent-1.1.0.jar \
+            --target "$GITHUB_SHA" --title "NutriLog Agent v1.1.0" \
+            --notes "中文自然语言记餐、规则优先与 Spring AI 重量兜底、H2 草稿恢复、可恢复预览与幂等确认。附可运行 JAR。演示和评测说明见 README.md。"

@@ -1,6 +1,8 @@
 package com.nutrilog.meal;
 
+import com.nutrilog.chat.RequestTrace;
 import com.nutrilog.session.SessionDirectory;
+import jakarta.servlet.http.HttpServletRequest;
 import java.security.Principal;
 import java.time.LocalDate;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -52,13 +54,17 @@ public class MealController {
     }
 
     @GetMapping("/previews/{id}")
-    public MealRecords.View get(Principal principal, @PathVariable UUID id) {
-        return records.get(principal.getName(), id);
+    public MealRecords.View get(Principal principal, @PathVariable UUID id, HttpServletRequest request) {
+        var preview = records.get(principal.getName(), id);
+        RequestTrace.from(request).mealOperation(id, false, preview.status());
+        return preview;
     }
 
     @PostMapping("/previews/{id}/confirm")
-    public MealRecords.View confirm(Principal principal, @PathVariable UUID id) {
-        return records.confirm(principal.getName(), id);
+    public MealRecords.View confirm(Principal principal, @PathVariable UUID id, HttpServletRequest request) {
+        var preview = records.confirm(principal.getName(), id);
+        RequestTrace.from(request).mealOperation(id, true, preview.status());
+        return preview;
     }
 
     @PostMapping("/records/{id}/correction-previews")

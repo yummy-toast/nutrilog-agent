@@ -9,6 +9,9 @@ import com.nutrilog.meal.MealController;
 import com.nutrilog.meal.MealRecords;
 import java.nio.file.Path;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.core.env.MapPropertySource;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.MessageType;
@@ -46,6 +49,18 @@ class SessionSecurityTest {
                         AssistantMessage.builder().content("请确认食品").build())));
                 }
                 var input = messages.getLast().getText();
+                if (messages.getFirst().getText().contains("仅返回 JSON 对象")) {
+                    String json = switch (input) {
+                        case "帮我记今天午饭，熟米饭二百克" -> "{\"weightGrams\":200}";
+                        case "一百克" -> "{\"weightGrams\":-100}";
+                        case "三百克" -> "无效 JSON";
+                        case "四百克" -> throw new IllegalStateException(new java.net.SocketTimeoutException());
+                        default -> throw new AssertionError("意外调用重量提取");
+                    };
+                    return new ChatResponse(List.of(new Generation(
+                        AssistantMessage.builder().content(json).build())));
+                }
+                assertFalse(input.startsWith("帮我记"), "记餐指令不能走问答模型");
                 if (List.of("搜索米饭", "搜索后超时", "搜索不存在").contains(input)) {
                     String keyword = switch (input) {
                         case "搜索不存在" -> "不存在";
@@ -186,7 +201,9 @@ class SessionSecurityTest {
         }
     }
 
-    @Test void continuesNaturalLanguageDraftAcrossHttpRequests() throws Exception {
+    @Test
+    @ExtendWith(OutputCaptureExtension.class)
+    void continuesNaturalLanguageDraftAcrossHttpRequests(CapturedOutput output) throws Exception {
         try (var context = new AnnotationConfigWebApplicationContext()) {
             context.setServletContext(new MockServletContext());
             context.getEnvironment().setActiveProfiles("demo-auth", "local-db");
@@ -208,7 +225,9 @@ class SessionSecurityTest {
 
             assertEquals(200, send(api, alice, id, "不知道").getStatus());
             assertEquals(originalDraft, directory.snapshot("alice", sessionId).state().mealDraft());
-            assertEquals(200, send(api, alice, id, "200 克").getStatus());
+            var direct = send(api, alice, id, "200 克");
+            assertEquals(200, direct.getStatus());
+            assertWeightTrace(output, direct, 0, "WEIGHT_READY");
             var updatedDraft = directory.snapshot("alice", sessionId).state().mealDraft();
             assertEquals(new java.math.BigDecimal("200"), updatedDraft.weightGrams());
             assertEquals(originalDraft.foodKeyword(), updatedDraft.foodKeyword());
@@ -236,7 +255,43 @@ class SessionSecurityTest {
             var retry = send(api, alice, id, "查看预览");
             assertEquals(200, retry.getStatus());
             assertEquals(preview, json.readTree(retry.getContentAsByteArray()).get("preview"));
+
+            var extracted = send(api, alice, id, "帮我记今天午饭，熟米饭二百克");
+            assertEquals(200, extracted.getStatus());
+            assertWeightTrace(output, extracted, 1, "MODEL_FALLBACK", "PARSED", "WEIGHT_READY");
+            assertEquals("PENDING", json.readTree(extracted.getContentAsByteArray())
+                .get("preview").get("status").asString());
+            assertEquals(new java.math.BigDecimal("200"), directory.snapshot("alice", sessionId)
+                .state().mealDraft().weightGrams());
+
+            assertEquals(200, send(api, alice, id, "帮我记今天午饭，熟米饭").getStatus());
+            var waiting = directory.snapshot("alice", sessionId).state().mealDraft();
+            for (String message : List.of("一百克", "三百克", "四百克")) {
+                var invalidWeight = send(api, alice, id, message);
+                assertEquals(200, invalidWeight.getStatus());
+                assertTrue(json.readTree(invalidWeight.getContentAsByteArray())
+                    .get("answer").asString().contains("请补充"));
+                assertEquals(waiting, directory.snapshot("alice", sessionId).state().mealDraft());
+                if (message.equals("四百克")) {
+                    assertWeightTrace(output, invalidWeight, 1, "MODEL_FALLBACK", "MODEL_TIMEOUT", "ASK_WEIGHT");
+                }
+            }
         }
+    }
+
+    private void assertWeightTrace(CapturedOutput output, MockHttpServletResponse response,
+                                   int modelCalls, String... expectedStatuses) {
+        String requestId = response.getHeader("X-Request-Id");
+        assertNotNull(requestId);
+        var trace = output.getAll().lines().filter(line -> line.contains("requestId=" + requestId + " ")).toList();
+        var statuses = trace.stream()
+            .filter(line -> line.contains("event=meal_step") && line.contains("stage=weight_"))
+            .map(line -> line.substring(line.lastIndexOf("status=") + "status=".length()))
+            .toList();
+        assertEquals(List.of(expectedStatuses), statuses, "重量处理轨迹 " + requestId);
+        assertTrue(trace.stream().anyMatch(line -> line.contains("event=request_finished")
+            && line.contains("httpStatus=200") && line.endsWith("modelCalls=" + modelCalls + " toolCalls=0")),
+            "缺少预期调用次数 " + trace);
     }
 
     @Test void createsMealPreviewOnlyFromOwnedConfirmedSessionState() throws Exception {
@@ -281,8 +336,19 @@ class SessionSecurityTest {
             assertTrue(records.daily("alice", day).records().isEmpty());
             assertEquals(200, send(api, alice, id, java.util.Map.of("message", "更新重量", "weightGrams", 250)).getStatus());
             String operation = preview.get("operationId").asString();
-            assertEquals(200, api.perform(post("/api/v1/meals/previews/" + operation + "/confirm").session(alice)
-                .header("X-CSRF-TOKEN", csrf(api, alice))).andReturn().getResponse().getStatus());
+            String operationPath = "/api/v1/meals/previews/" + operation;
+            var confirmed = api.perform(post(operationPath + "/confirm").session(alice)
+                .header("X-CSRF-TOKEN", csrf(api, alice))).andReturn().getResponse();
+            assertEquals(200, confirmed.getStatus());
+            var lookedUp = api.perform(get(operationPath).session(alice)).andReturn().getResponse();
+            assertEquals(200, lookedUp.getStatus());
+            assertEquals(json.readTree(confirmed.getContentAsByteArray()),
+                json.readTree(lookedUp.getContentAsByteArray()));
+            String confirmRequestId = confirmed.getHeader("X-Request-Id");
+            String lookupRequestId = lookedUp.getHeader("X-Request-Id");
+            assertNotNull(confirmRequestId);
+            assertNotNull(lookupRequestId);
+            assertNotEquals(confirmRequestId, lookupRequestId);
             assertEquals(new java.math.BigDecimal("260.00"),
                 records.daily("alice", day).records().getFirst().details().nutrition().energy().amount());
         }

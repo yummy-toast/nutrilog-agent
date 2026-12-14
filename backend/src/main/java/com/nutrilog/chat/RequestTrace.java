@@ -25,6 +25,11 @@ public final class RequestTrace {
     public void modelFinished(long start, String status) { event("model_finished", "model", models, elapsed(start), status); }
     public long toolStarted(String name) { event("tool_started", name, ++tools, 0, "STARTED"); return System.nanoTime(); }
     public void toolFinished(String name, long start, String status) { event("tool_finished", name, tools, elapsed(start), status); }
+    void mealStep(String stage, String status) { event("meal_step", stage, 0, 0, status); }
+    public void mealOperation(UUID operationId, boolean confirmation, String status) {
+        log.info("event=meal_operation requestId={} operationId={} action={} status={}",
+            id, operationId, confirmation ? "CONFIRM" : "LOOKUP", status);
+    }
     public void failure(String code) { outcome = code; }
     public void finish(int httpStatus) {
         log.info("event=request_finished requestId={} httpStatus={} outcome={} durationMs={} modelCalls={} toolCalls={}",
