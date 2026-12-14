@@ -16,6 +16,7 @@ jobs:
       - run: ./backend/mvnw -B -f backend/pom.xml verify
       - run: python3 -m unittest discover -s scripts -p test_usda_import.py
       - run: python3 scripts/evaluate.py backend/target/nutrilog-agent-1.1.0.jar --suite all
+      - run: python3 scripts/verify_food_mcp.py backend/target/nutrilog-agent-1.1.0.jar
       - name: Verify Compose
         run: |
           docker compose up --build -d

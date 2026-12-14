@@ -15,10 +15,11 @@ from uuid import uuid4
 
 
 class Client:
-    def __init__(self, url):
+    def __init__(self, url, timeout=5):
         self.base = url.rstrip("/") + "/api/v1"
         self.opener = build_opener(HTTPCookieProcessor(CookieJar()))
         self.headers = {}
+        self.timeout = timeout
 
     def call(self, path, expected=200, body=None, *, form=None, csrf=True):
         headers = dict(self.headers) if csrf else {}
@@ -31,7 +32,7 @@ class Client:
             data = json.dumps(body).encode()
         request = Request(self.base + path, data=data, headers=headers)
         try:
-            response = self.opener.open(request, timeout=5)
+            response = self.opener.open(request, timeout=self.timeout)
         except HTTPError as error:
             response = error
         with response:

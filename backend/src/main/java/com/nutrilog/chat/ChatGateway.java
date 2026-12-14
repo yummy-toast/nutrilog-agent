@@ -6,6 +6,7 @@ import com.nutrilog.session.SessionDirectory.Turn;
 import com.nutrilog.session.SessionDirectory.State;
 public interface ChatGateway {
     String answer(String message);
+    default MealAction interpretMeal(String message, String context, RequestTrace trace) { return null; }
     default BigDecimal extractWeight(String message, RequestTrace trace) { return null; }
     default String answer(String message, RequestTrace trace) { return answer(message); }
     default String answer(String message, RequestTrace trace, List<Turn> history) {

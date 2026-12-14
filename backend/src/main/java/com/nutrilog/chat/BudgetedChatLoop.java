@@ -19,14 +19,14 @@ public final class BudgetedChatLoop implements AutoCloseable {
         return run(model, callbacks, system, input, new ExecutionBudget(), new RequestTrace());
     }
     public String run(ChatModel model, List<ToolCallback> callbacks, String system, String input, RequestTrace trace) {
-        return run(model, callbacks, system, input, new ExecutionBudget(), trace);
+        return run(model, callbacks, system, input, trace.budget(), trace);
     }
     String run(ChatModel model, List<ToolCallback> callbacks, String system, String input, ExecutionBudget budget) {
         return run(model, callbacks, system, input, budget, new RequestTrace());
     }
     public String run(ChatModel model, List<ToolCallback> callbacks, String system, String input,
                       RequestTrace trace, List<Turn> history) {
-        return run(model, callbacks, system, input, new ExecutionBudget(), trace, history);
+        return run(model, callbacks, system, input, trace.budget(), trace, history);
     }
 
     private String run(ChatModel model, List<ToolCallback> callbacks, String system, String input,
@@ -75,6 +75,10 @@ public final class BudgetedChatLoop implements AutoCloseable {
             modelStatus = "OK";
             } finally { trace.modelFinished(modelStart, modelStatus); }
             if (response == null || response.getResult() == null) return null;
+            if (response.getMetadata() != null && response.getMetadata().getUsage() != null) {
+                Integer tokens = response.getMetadata().getUsage().getPromptTokens();
+                if (tokens != null && tokens > 0) trace.modelUsage(tokens);
+            }
             var output = response.getResult().getOutput();
             if (output == null) return null;
             if (!output.hasToolCalls()) return output.getText();

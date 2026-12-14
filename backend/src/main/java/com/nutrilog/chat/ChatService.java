@@ -22,6 +22,10 @@ public class ChatService {
     public String reply(String message, RequestTrace trace, List<Turn> history) {
         return replySession(message, trace, history, null).answer();
     }
+    MealAction interpretMeal(String message, String context, RequestTrace trace) {
+        return gateway.interpretMeal(message, context, trace);
+    }
+
     java.math.BigDecimal extractWeight(String message, RequestTrace trace) {
         return gateway.extractWeight(message, trace);
     }

@@ -26,6 +26,40 @@ class MealRecordsTest {
             LocalDate.of(2026, 11, 6), MealRecords.MealType.LUNCH);
     }
 
+    @Test void confirmationAndRevocationHaveOneWinner() throws Exception {
+        var service = records(now);
+        var preview = service.preview("alice", request());
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var confirm = executor.submit(() -> {
+                start.await();
+                try {
+                    service.confirm("alice", preview.operationId());
+                    return true;
+                } catch (ResponseStatusException revoked) {
+                    assertEquals(410, revoked.getStatusCode().value());
+                    return false;
+                }
+            });
+            var revoke = executor.submit(() -> {
+                start.await();
+                return service.revoke("alice", preview.operationId());
+            });
+            start.countDown();
+            boolean confirmed = confirm.get(10, TimeUnit.SECONDS);
+            assertNotEquals(confirmed, revoke.get(10, TimeUnit.SECONDS));
+            assertEquals(confirmed ? "CONFIRMED" : "REVOKED", service.get("alice", preview.operationId()).status());
+            assertEquals(confirmed ? 1 : 0, service.daily("alice", request().date()).records().size());
+        }
+    }
+
+    @Test void revokedReservationCannotBeCreatedAfterRestart() {
+        var id = java.util.UUID.randomUUID();
+        assertTrue(records(now).revoke("alice", id));
+        assertEquals(410, assertThrows(ResponseStatusException.class, () ->
+            records(now.plusSeconds(1)).preview("alice", request(), id)).getStatusCode().value());
+    }
+
     @Test void draftPreviewRetryPreservesIdAndExpirationAfterReopen() {
         var operationId = java.util.UUID.randomUUID();
         var first = records(now).preview("alice", request(), operationId);

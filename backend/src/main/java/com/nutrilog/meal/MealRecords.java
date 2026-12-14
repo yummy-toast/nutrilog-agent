@@ -61,6 +61,7 @@ public class MealRecords {
                     details CLOB NOT NULL
                 )
                 """);
+            statement.execute("CREATE TABLE IF NOT EXISTS meal_revocation (operation_id VARCHAR(36) PRIMARY KEY, owner_name VARCHAR(255) NOT NULL)");
             statement.execute("ALTER TABLE meal_operation ADD COLUMN IF NOT EXISTS target_id VARCHAR(36)");
             statement.execute("ALTER TABLE meal_operation ADD COLUMN IF NOT EXISTS expected_version BIGINT");
             statement.execute("ALTER TABLE meal_operation ADD COLUMN IF NOT EXISTS record_version BIGINT DEFAULT 1 NOT NULL");
@@ -84,7 +85,8 @@ public class MealRecords {
         return preview(owner, request, UUID.randomUUID());
     }
 
-    public View preview(String owner, PreviewRequest request, UUID operationId) {
+    public synchronized View preview(String owner, PreviewRequest request, UUID operationId) {
+        if (isRevoked(owner, operationId)) throw revoked();
         try {
             return get(owner, operationId);
         } catch (ResponseStatusException error) {
@@ -180,6 +182,53 @@ public class MealRecords {
         }
     }
 
+    private boolean isRevoked(String owner, UUID id) {
+        try (var connection = open()) {
+            return isRevoked(connection, owner, id);
+        } catch (SQLException error) {
+            throw unavailable();
+        }
+    }
+
+    private boolean isRevoked(Connection connection, String owner, UUID id) throws SQLException {
+        try (var statement = connection.prepareStatement(
+            "SELECT 1 FROM meal_revocation WHERE operation_id = ? AND owner_name = ?")) {
+            statement.setString(1, id.toString());
+            statement.setString(2, owner);
+            try (var result = statement.executeQuery()) {
+                return result.next();
+            }
+        }
+    }
+
+    public synchronized boolean revoke(String owner, UUID id) {
+        try (var connection = open()) {
+            connection.setAutoCommit(false);
+            try {
+                View view = read(connection, owner, id, true).view();
+                if (view.confirmedAt() != null) return false;
+            } catch (ResponseStatusException error) {
+                if (error.getStatusCode() != HttpStatus.NOT_FOUND) throw error;
+            }
+            if (!isRevoked(connection, owner, id)) {
+                try (var statement = connection.prepareStatement(
+                    "INSERT INTO meal_revocation (operation_id, owner_name) VALUES (?, ?)")) {
+                    statement.setString(1, id.toString());
+                    statement.setString(2, owner);
+                    statement.executeUpdate();
+                }
+            }
+            connection.commit();
+            return true;
+        } catch (SQLException error) {
+            throw unavailable();
+        }
+    }
+
+    private ResponseStatusException revoked() {
+        return new ResponseStatusException(HttpStatus.GONE, "记餐预览已撤销");
+    }
+
     public View confirm(String owner, UUID id) {
         try (var connection = open()) {
             connection.setAutoCommit(false);
@@ -190,6 +239,7 @@ public class MealRecords {
                     connection.commit();
                     return preview;
                 }
+                if ("REVOKED".equals(preview.status())) throw revoked();
                 long now = clock.millis();
                 if (now >= preview.expiresAt().toEpochMilli())
                     throw new ResponseStatusException(HttpStatus.GONE, "记餐预览已过期");
@@ -308,7 +358,8 @@ public class MealRecords {
                 String targetId = rows.getString(4);
                 UUID target = targetId == null ? null : UUID.fromString(targetId);
                 Long expected = rows.getObject(5, Long.class);
-                String status = confirmed != null ? "CONFIRMED" : clock.millis() >= expires ? "EXPIRED" : "PENDING";
+                String status = confirmed != null ? "CONFIRMED" : isRevoked(connection, owner, id) ? "REVOKED"
+                    : clock.millis() >= expires ? "EXPIRED" : "PENDING";
                 Long version = expected;
                 if (confirmed != null) version = expected == null ? 1L : expected + 1;
                 var view = new View(id, confirmed == null ? null : target == null ? id : target, status,

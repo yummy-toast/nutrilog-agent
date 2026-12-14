@@ -16,3 +16,5 @@
 
 - [第一天讲解](archive/day01.md)与[验证记录](archive/verification-day01.md)记录初次工具调用实验。
 - [历史实施与学习记录](archive/progress.md)包含原四周里程碑和当时的环境记录。当前课程安排和完成状态以「当前实战」为准。
+
+- [自然语言记餐升级验证指南](agent-v2-verification.md)

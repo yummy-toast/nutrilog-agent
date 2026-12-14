@@ -48,7 +48,11 @@ public class SessionDirectory implements AutoCloseable {
             Objects.requireNonNull(state);
         }
     }
-    public record CompletedTurn(String answer, State state, boolean openMealPreview) {
+    public record CompletedTurn(String answer, State state, boolean openMealPreview, boolean clearMealPreview) {
+        public CompletedTurn(String answer, State state, boolean openMealPreview) {
+            this(answer, state, openMealPreview, false);
+        }
+
         public CompletedTurn(String answer, State state) {
             this(answer, state, false);
         }

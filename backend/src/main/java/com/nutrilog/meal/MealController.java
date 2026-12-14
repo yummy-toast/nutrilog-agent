@@ -87,7 +87,7 @@ public class MealController {
             case 404 -> "NOT_FOUND";
             case 409 -> "RECORD_CONFLICT";
             case 422 -> "NUTRITION_SNAPSHOT_UNAVAILABLE";
-            case 410 -> "PREVIEW_EXPIRED";
+            case 410 -> "记餐预览已撤销".equals(error.getReason()) ? "PREVIEW_REVOKED" : "PREVIEW_EXPIRED";
             case 503 -> "MEAL_STORAGE_UNAVAILABLE";
             default -> "INVALID_REQUEST";
         };

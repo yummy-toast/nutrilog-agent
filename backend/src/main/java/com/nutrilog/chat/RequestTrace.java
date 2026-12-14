@@ -11,9 +11,11 @@ public final class RequestTrace {
     private static final Logger log = LoggerFactory.getLogger(RequestTrace.class);
     private final String id = UUID.randomUUID().toString();
     private final long started = System.nanoTime();
+    private final ExecutionBudget budget = new ExecutionBudget();
     private int models;
     private int tools;
     private String outcome = "OK";
+    ExecutionBudget budget() { return budget; }
     public String id() { return id; }
     public static RequestTrace from(HttpServletRequest request) {
         var trace = (RequestTrace) request.getAttribute(ATTRIBUTE);
@@ -29,6 +31,9 @@ public final class RequestTrace {
     public void mealOperation(UUID operationId, boolean confirmation, String status) {
         log.info("event=meal_operation requestId={} operationId={} action={} status={}",
             id, operationId, confirmation ? "CONFIRM" : "LOOKUP", status);
+    }
+    void modelUsage(int inputTokens) {
+        log.info("event=model_usage requestId={} inputTokens={}", id, inputTokens);
     }
     public void failure(String code) { outcome = code; }
     public void finish(int httpStatus) {

@@ -10,9 +10,11 @@ public class ChatController {
     public record Request(String message) {}
     public record Response(String code, String answer, String requestId,
                            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
-                           com.nutrilog.meal.MealRecords.View preview) {
+                           com.nutrilog.meal.MealRecords.View preview,
+                           @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
+                           Boolean clearMealPreview) {
         public Response(String code, String answer, String requestId) {
-            this(code, answer, requestId, null);
+            this(code, answer, requestId, null, null);
         }
     }
     @PostMapping

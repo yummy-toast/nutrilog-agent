@@ -11,3 +11,7 @@ spring:
         options:
           model: deepseek-chat
           temperature: 0
+
+nutrilog:
+  meal:
+    semantic-routing: true

@@ -49,6 +49,19 @@ class SessionSecurityTest {
                         AssistantMessage.builder().content("请确认食品").build())));
                 }
                 var input = messages.getLast().getText();
+                if (messages.getFirst().getText().startsWith("你只解析当前消息")) {
+                    String result = switch (input) {
+                        case "中午那份米饭记一下，150克" ->
+                            "{\"action\":\"START\",\"food\":\"米饭\",\"weightGrams\":150,\"date\":\"2026-11-06\",\"mealType\":\"LUNCH\"}";
+                        case "熟的" -> "{\"action\":\"SELECT\",\"option\":2}";
+                        case "改成200克" -> "{\"action\":\"UPDATE\",\"weightGrams\":200}";
+                        case "这份熟米饭多少热量？" -> "{\"action\":\"QUERY\"}";
+                        case "取消" -> "{\"action\":\"CANCEL\"}";
+                        case "模拟语义超时" -> throw new IllegalStateException(new java.net.SocketTimeoutException());
+                        default -> "无效 JSON";
+                    };
+                    return new ChatResponse(List.of(new Generation(AssistantMessage.builder().content(result).build())));
+                }
                 if (messages.getFirst().getText().contains("仅返回 JSON 对象")) {
                     String json = switch (input) {
                         case "帮我记今天午饭，熟米饭二百克" -> "{\"weightGrams\":200}";
@@ -74,7 +87,9 @@ class SessionSecurityTest {
                 if (input.equals("模拟超时"))
                     throw new IllegalStateException(new java.net.SocketTimeoutException());
                 String answer;
-                if (input.equals("确认熟米饭") || input.equals("更新重量") || input.equals("改成生米")) {
+                if (input.equals("这份熟米饭多少热量？")) {
+                    answer = "请提供重量";
+                } else if (input.equals("确认熟米饭") || input.equals("更新重量") || input.equals("改成生米")) {
                     String system = messages.getFirst().getText();
                     if (input.equals("改成生米")) {
                         assertTrue(system.contains("食品编号：169756"));
@@ -352,6 +367,75 @@ class SessionSecurityTest {
             assertEquals(new java.math.BigDecimal("260.00"),
                 records.daily("alice", day).records().getFirst().details().nutrition().energy().amount());
         }
+    }
+
+    @Test void semanticWorkflowKeepsDraftAndRevokesSupersededPreviews() throws Exception {
+        String url = "jdbc:h2:file:" + data.resolve("semantic");
+        String sessionId;
+        try (var context = semanticContext(url)) {
+            var api = securityMvc(context);
+            var alice = login(api, "alice", "alice-demo-only");
+            var directory = context.getBean(SessionDirectory.class);
+            sessionId = directory.create("alice", "午餐").sessionId().toString();
+            assertEquals(200, send(api, alice, sessionId, "中午那份米饭记一下，150克").getStatus());
+        }
+        try (var context = semanticContext(url)) {
+            var api = securityMvc(context);
+            var alice = login(api, "alice", "alice-demo-only");
+            var directory = context.getBean(SessionDirectory.class);
+            var id = java.util.UUID.fromString(sessionId);
+            var waiting = directory.snapshot("alice", id).state().mealDraft();
+            assertEquals(List.of(169756L, 168935L), waiting.candidateFoodIds());
+            for (String message : List.of("这份熟米饭多少热量？", "模拟语义超时", "无法解析")) {
+                assertEquals(200, send(api, alice, sessionId, message).getStatus());
+                assertEquals(waiting, directory.snapshot("alice", id).state().mealDraft());
+            }
+            var json = JsonMapper.builder().build();
+            var first = json.readTree(send(api, alice, sessionId, "熟的").getContentAsByteArray()).get("preview");
+            var second = json.readTree(send(api, alice, sessionId, "改成200克").getContentAsByteArray()).get("preview");
+            String oldId = first.get("operationId").asString();
+            String newId = second.get("operationId").asString();
+            assertNotEquals(oldId, newId);
+
+            var records = context.getBean(MealRecords.class);
+            var date = java.time.LocalDate.of(2026, 11, 6);
+            assertEquals("REVOKED", records.get("alice", java.util.UUID.fromString(oldId)).status());
+            assertTrue(records.daily("alice", date).records().isEmpty());
+            assertEquals(410, api.perform(post("/api/v1/meals/previews/" + oldId + "/confirm").session(alice)
+                .header("X-CSRF-TOKEN", csrf(api, alice))).andReturn().getResponse().getStatus());
+            for (int attempt = 0; attempt < 2; attempt++) {
+                assertEquals(200, api.perform(post("/api/v1/meals/previews/" + newId + "/confirm").session(alice)
+                    .header("X-CSRF-TOKEN", csrf(api, alice))).andReturn().getResponse().getStatus());
+            }
+            var daily = records.daily("alice", date).records();
+            assertEquals(1, daily.size());
+            assertEquals(0, new java.math.BigDecimal("200").compareTo(
+                daily.getFirst().details().nutrition().weightGrams()));
+
+            var another = directory.create("alice", "取消测试").sessionId().toString();
+            assertEquals(200, send(api, alice, another, "中午那份米饭记一下，150克").getStatus());
+            var pending = json.readTree(send(api, alice, another, "熟的").getContentAsByteArray()).get("preview");
+            assertEquals(200, send(api, alice, another, "取消").getStatus());
+            assertEquals("REVOKED", records.get("alice",
+                java.util.UUID.fromString(pending.get("operationId").asString())).status());
+            assertNull(directory.snapshot("alice", java.util.UUID.fromString(another)).state().mealDraft());
+        }
+    }
+
+    private AnnotationConfigWebApplicationContext semanticContext(String url) {
+        var context = new AnnotationConfigWebApplicationContext();
+        context.setServletContext(new MockServletContext());
+        context.getEnvironment().setActiveProfiles("demo-auth", "local-db");
+        context.getEnvironment().getPropertySources().addFirst(new MapPropertySource("semantic-test", java.util.Map.of(
+            "nutrilog.session.jdbc-url", url, "nutrilog.meal.semantic-routing", "true")));
+        context.register(Config.class);
+        context.refresh();
+        return context;
+    }
+
+    private MockMvc securityMvc(AnnotationConfigWebApplicationContext context) {
+        return MockMvcBuilders.webAppContextSetup(context)
+            .addFilters(context.getBean("springSecurityFilterChain", Filter.class)).build();
     }
 
     private MockHttpServletResponse sessionMealPreview(MockMvc api, MockHttpSession session, String body)

@@ -58,6 +58,11 @@ async function confirmOperation(operationId) {
     throw new Error("暂时无法核对确认结果。恢复连接后，请用当前预览重试确认。");
   }
   if (operation.status === "CONFIRMED") return operation;
+  if (operation.status === "REVOKED") {
+    const error = new Error("预览已撤销。");
+    error.code = "PREVIEW_REVOKED";
+    throw error;
+  }
   if (operation.status === "EXPIRED") {
     const error = new Error("预览已过期，请重新生成。");
     error.code = "PREVIEW_EXPIRED";
@@ -373,6 +378,7 @@ function showMealPreview(result) {
     ...nutritionLines(nutrition)
   ];
   if (result.status === "CONFIRMED") lines.push("已确认");
+  if (result.status === "REVOKED") lines.push("预览已撤销");
   if (result.status === "EXPIRED") lines.push("预览已过期，请重新发起记餐");
   preview = result.status === "PENDING" ? result : undefined;
   byId("preview").textContent = lines.join("\n");
@@ -386,6 +392,7 @@ onSubmit("chat", async ({ message, food, weight }) => {
     weightGrams: weight ? Number(weight) : undefined
   });
   if (result.preview) showMealPreview(result.preview);
+  else if (result.clearMealPreview) clearPreview();
   await loadHistory();
 });
 onSubmit("meal", async ({ date, mealType }) => {
@@ -399,7 +406,7 @@ byId("confirm").addEventListener("click", () => run(async () => {
   try {
     result = await confirmOperation(preview.operationId);
   } catch (error) {
-    if (error.code === "PREVIEW_EXPIRED") clearPreview();
+    if (["PREVIEW_EXPIRED", "PREVIEW_REVOKED"].includes(error.code)) clearPreview();
     throw error;
   }
   byId("preview").textContent += "\n已确认";
